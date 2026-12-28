@@ -15,7 +15,7 @@ import app.models  # Import all models so they register with Base.metadata
 config = context.config
 
 # Configure Python logging
-if config.config_file_name is not None:
+if config.config_file_name is not None and "connection" not in config.attributes:
     fileConfig(config.config_file_name)
 
 
@@ -85,5 +85,7 @@ def run_migrations_online() -> None:
 
 if context.is_offline_mode():
     run_migrations_offline()
+elif "connection" in config.attributes:
+    do_run_migrations(config.attributes["connection"])
 else:
     run_migrations_online()

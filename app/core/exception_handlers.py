@@ -4,6 +4,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.core.exceptions import (
+    AccessDeniedError,
+    RoleNotFoundError,
     AppException,
     UserNotFoundError,
     UserAlreadyExistsError,
@@ -20,6 +22,8 @@ from app.utils.responses import error_response
 
 # Maps application exceptions to HTTP status codes.
 EXCEPTION_STATUS_CODES = {
+    AccessDeniedError: 403,
+    RoleNotFoundError: 404,
     UserNotFoundError: 404,
     UserAlreadyExistsError: 409,
     BusinessRuleError: 400,

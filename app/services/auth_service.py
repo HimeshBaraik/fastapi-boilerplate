@@ -10,10 +10,13 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.config import get_settings
 from app.core.exceptions import (
+    AccessDeniedError,
     AccountInactiveError,
     InvalidCredentialsError,
     InvalidRefreshTokenError,
+    RoleNotFoundError,
     UserAlreadyExistsError,
+    UserNotFoundError,
 )
 from app.core.security import (
     create_access_token,
@@ -23,10 +26,12 @@ from app.core.security import (
     hash_refresh_token,
     verify_password,
 )
+from app.models.rbac import Role, UserRole
 from app.models.refresh_token import RefreshToken
 from app.models.user import User
 from app.models.user_session import UserSession
 from app.repo.refresh_token_repo import RefreshTokenRepository
+from app.repo.rbac_repo import get_access
 from app.repo.session_repo import SessionRepository
 from app.repo.user_repo import UserRepository
 from app.schemas.auth import LoginRequest, SignupRequest
@@ -61,27 +66,52 @@ class AuthService:
     async def signup(self, db: AsyncSession, payload: SignupRequest) -> User:
         email = payload.email.strip().lower()
         username = payload.username.strip().lower()
-        try:
-            async with _transaction(db):
-                if await self.user_repository.get_by_email(db, email):
-                    raise UserAlreadyExistsError("An account with this email already exists.")
-                if await self.user_repository.get_by_username(db, username):
-                    raise UserAlreadyExistsError("This username is already taken.")
+        async with _transaction(db):
+            if await self.user_repository.get_by_email(db, email):
+                raise UserAlreadyExistsError("An account with this email already exists.")
+            if await self.user_repository.get_by_username(db, username):
+                raise UserAlreadyExistsError("This username is already taken.")
 
-                user_data = payload.model_dump(exclude={"password"})
-                user_data.update(
-                    email=email,
-                    username=username,
-                    phone_number=(payload.phone_number or "").strip() or None,
-                    hashed_password=await run_in_threadpool(hash_password, payload.password),
-                )
+            user_data = payload.model_dump(exclude={"password"})
+            user_data.update(
+                email=email,
+                username=username,
+                phone_number=(payload.phone_number or "").strip() or None,
+                hashed_password=await run_in_threadpool(hash_password, payload.password),
+            )
+            try:
                 user = await self.user_repository.create(db, user_data)
-        except IntegrityError as exc:
-            # Unique constraints also cover simultaneous signups and duplicate phones.
-            raise UserAlreadyExistsError(
-                "An account with these details already exists."
-            ) from exc
+            except IntegrityError as exc:
+                # Unique constraints also cover simultaneous signups and duplicate phones.
+                raise UserAlreadyExistsError(
+                    "An account with these details already exists."
+                ) from exc
+            db.add(UserRole(user_id=user.id, role="user"))
         return user
+
+    async def change_role(
+        self, db: AsyncSession, actor_id: UUID, user_id: UUID, role: str, *, grant: bool
+    ) -> dict[str, list[str]]:
+        if actor_id == user_id or role == "user":
+            raise AccessDeniedError("Cannot change your own roles or the baseline role")
+
+        async with _transaction(db):
+            # Serialize changes and recheck authority after waiting for another admin.
+            await db.get(Role, "admin", with_for_update=True)
+            actor = await get_access(db, actor_id)
+            if "admin" not in actor["roles"] or "roles:manage" not in actor["permissions"]:
+                raise AccessDeniedError("Cannot manage roles")
+            if await db.get(Role, role) is None:
+                raise RoleNotFoundError("Role not found")
+            if await self.user_repository.get_by_id(db, user_id) is None:
+                raise UserNotFoundError("User not found")
+
+            assignment = await db.get(UserRole, (user_id, role))
+            if grant and assignment is None:
+                db.add(UserRole(user_id=user_id, role=role))
+            elif not grant and assignment is not None:
+                await db.delete(assignment)
+            return await get_access(db, user_id)
 
     async def verify_credentials(self, db: AsyncSession, payload: LoginRequest) -> User:
         user = await self.user_repository.get_by_email(db, payload.email.strip().lower())

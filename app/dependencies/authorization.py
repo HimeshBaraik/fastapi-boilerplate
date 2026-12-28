@@ -1,26 +1,31 @@
+from fastapi import Depends
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from collections.abc import Callable
+from app.core.exceptions import AccessDeniedError
+from app.db.session import get_db
+from app.dependencies.auth import get_current_user
+from app.models.user import User
+from app.repo.rbac_repo import get_access
 
-from fastapi import Depends, HTTPException, status
+
+async def get_current_access(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, list[str]]:
+    return await get_access(db, user.id)
 
 
-def require_role(
-    required_role: str,
-    role_dependency: Callable,
-):
-    """
-    Create a dependency that checks whether
-    the authenticated user has the required role.
-    """
+def require_role(role: str):
+    def check(access: dict = Depends(get_current_access)) -> None:
+        if role not in access["roles"]:
+            raise AccessDeniedError("Required role is missing")
 
-    def check_role(
-        user_role: str = Depends(role_dependency),
-    ) -> None:
+    return check
 
-        if user_role != required_role:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You do not have permission to perform this action",
-            )
 
-    return check_role
+def require_permission(permission: str):
+    def check(access: dict = Depends(get_current_access)) -> None:
+        if permission not in access["permissions"]:
+            raise AccessDeniedError("Required permission is missing")
+
+    return check

@@ -11,6 +11,14 @@ class AppException(Exception):
         super().__init__(message)
 
 
+class AccessDeniedError(AppException):
+    error_code = "ACCESS_DENIED"
+
+
+class RoleNotFoundError(AppException):
+    error_code = "ROLE_NOT_FOUND"
+
+
 class UserNotFoundError(AppException):
     error_code = "USER_NOT_FOUND"
 

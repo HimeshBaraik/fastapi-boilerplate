@@ -4,11 +4,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AppException
+from app.core.exceptions import AppException, UserNotFoundError
 from app.db.session import get_db
 from app.dependencies.auth import get_current_session_id, get_current_user
+from app.dependencies.authorization import get_current_access, require_permission, require_role
 from app.dependencies.common import get_app_info, get_resource
 from app.models.user import User
+from app.repo.rbac_repo import get_access, list_roles
 from app.schemas.auth import LoginRequest, RefreshTokenRequest, SignupRequest
 from app.services.auth_service import auth_service
 from app.utils import messages
@@ -95,12 +97,57 @@ def _user_data(user: User) -> dict:
 
 
 @v1_router.get("/auth/me")
-async def get_profile(request: Request, current_user: User = Depends(get_current_user)):
+async def get_profile(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    access: dict = Depends(get_current_access),
+):
     return success_response(
         request=request,
         message=messages.USER_RETRIEVED,
-        data=_user_data(current_user),
+        data={**_user_data(current_user), **access},
     )
+
+
+@v1_router.get("/auth/roles", dependencies=[Depends(require_permission("roles:read"))])
+async def role_catalog(request: Request, db: AsyncSession = Depends(get_db)):
+    return success_response(request, "Roles retrieved", data=await list_roles(db))
+
+
+@v1_router.get(
+    "/auth/users/{user_id}/roles", dependencies=[Depends(require_permission("roles:read"))]
+)
+async def user_roles(user_id: UUID, request: Request, db: AsyncSession = Depends(get_db)):
+    if await db.get(User, user_id) is None:
+        raise UserNotFoundError("User not found")
+    return success_response(request, "User roles retrieved", data=await get_access(db, user_id))
+
+
+manage_roles = [Depends(require_role("admin")), Depends(require_permission("roles:manage"))]
+
+
+@v1_router.put("/auth/users/{user_id}/roles/{role}", dependencies=manage_roles)
+async def grant_role(
+    user_id: UUID,
+    role: str,
+    request: Request,
+    actor: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    access = await auth_service.change_role(db, actor.id, user_id, role, grant=True)
+    return success_response(request, "Role granted", data=access)
+
+
+@v1_router.delete("/auth/users/{user_id}/roles/{role}", dependencies=manage_roles)
+async def revoke_role(
+    user_id: UUID,
+    role: str,
+    request: Request,
+    actor: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    access = await auth_service.change_role(db, actor.id, user_id, role, grant=False)
+    return success_response(request, "Role revoked", data=access)
 
 
 @v1_router.post("/auth/signup", status_code=status.HTTP_201_CREATED)
