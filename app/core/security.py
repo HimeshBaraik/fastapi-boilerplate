@@ -1,16 +1,14 @@
-from uuid import uuid4
 import hashlib
-from uuid import UUID
-from pwdlib import PasswordHash
 from datetime import datetime, timedelta, timezone
+from uuid import UUID, uuid4
+
 import jwt
-from sqlalchemy.ext.asyncio import AsyncSession
+from pwdlib import PasswordHash
 
 from app.core.config import get_settings
 
-from app.core.exceptions import InvalidRefreshTokenError
-
 password_hash = PasswordHash.recommended()
+
 
 def hash_password(password: str) -> str:
     """
@@ -41,21 +39,23 @@ def _create_token(
     subject: str,
     token_type: str,
     expires_delta: timedelta,
-    session_id: str | None = None,
+    session_id: str,
+    expires_at: datetime | None = None,
 ) -> str:
 
     now = datetime.now(timezone.utc)
+    expiry = now + expires_delta
+    if expires_at is not None:
+        expiry = min(expiry, expires_at)
 
     payload = {
         "sub": subject,
         "type": token_type,
         "jti": str(uuid4()),
         "iat": now,
-        "exp": now + expires_delta,
+        "exp": expiry,
+        "sid": session_id,
     }
-
-    if session_id:
-        payload["sid"] = session_id
 
     return jwt.encode(
         payload,
@@ -67,6 +67,7 @@ def _create_token(
 def create_access_token(
     subject: str,
     session_id: str,
+    expires_at: datetime | None = None,
 ) -> str:
 
     expires_delta = timedelta(
@@ -78,12 +79,14 @@ def create_access_token(
         token_type="access",
         expires_delta=expires_delta,
         session_id=session_id,
+        expires_at=expires_at,
     )
 
 
 def create_refresh_token(
     subject: str,
     session_id: str,
+    expires_at: datetime | None = None,
 ) -> str:
 
     expires_delta = timedelta(
@@ -95,6 +98,7 @@ def create_refresh_token(
         token_type="refresh",
         expires_delta=expires_delta,
         session_id=session_id,
+        expires_at=expires_at,
     )
 
 
@@ -111,7 +115,7 @@ def decode_token(
         settings.JWT_SECRET_KEY,
         algorithms=[settings.JWT_ALGORITHM],
         options={
-            "require": ["exp", "iat", "sub", "type"],
+            "require": ["exp", "iat", "sub", "type", "sid", "jti"],
         },
     )
 
@@ -119,6 +123,15 @@ def decode_token(
         raise jwt.InvalidTokenError("Invalid token type")
 
     return payload
+
+
+def decode_token_ids(token: str, expected_type: str) -> tuple[UUID, UUID]:
+    payload = decode_token(token, expected_type)
+    try:
+        return UUID(payload["sub"]), UUID(payload["sid"])
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise jwt.InvalidTokenError("Invalid user or session ID") from exc
+
 
 def hash_refresh_token(token: str) -> str:
     """

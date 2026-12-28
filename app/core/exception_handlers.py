@@ -11,6 +11,7 @@ from app.core.exceptions import (
     ExternalServiceError,
     DatabaseError,
     InvalidCredentialsError,
+    InvalidRefreshTokenError,
     AccountInactiveError,
 )
 
@@ -25,6 +26,7 @@ EXCEPTION_STATUS_CODES = {
     ExternalServiceError: 502,
     DatabaseError: 500,
     InvalidCredentialsError: 401,
+    InvalidRefreshTokenError: 401,
     AccountInactiveError: 403,
 }
 
@@ -62,6 +64,10 @@ async def validation_exception_handler(
         request=request,
         message="Request validation failed",
         error_code="VALIDATION_ERROR",
-        details=exc.errors(),
+        # Validation inputs may include a password, a token, or the full body.
+        details=[
+            {key: error[key] for key in ("loc", "msg", "type")}
+            for error in exc.errors()
+        ],
         status_code=422,
     )

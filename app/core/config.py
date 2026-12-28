@@ -58,17 +58,17 @@ class Settings(BaseSettings):
     CORS_MAX_AGE: int = 600
 
     # Database configuration.
-    DATABASE_URL: str 
+    DATABASE_URL: str
 
     # JWT configuration
     # Secret used to sign and verify JWTs
-    JWT_SECRET_KEY: str
+    JWT_SECRET_KEY: str = Field(pattern=r"\S", repr=False)
     # Algorithm used for signing and verifying JWTs
     JWT_ALGORITHM: str = "HS256"
 
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
-    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
-    SESSION_ABSOLUTE_EXPIRE_DAYS: int = 90
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=15, gt=0)
+    REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=7, gt=0)
+    SESSION_ABSOLUTE_EXPIRE_DAYS: int = Field(default=90, gt=0)
 
     # Pydantic Settings configuration
     model_config = SettingsConfigDict(

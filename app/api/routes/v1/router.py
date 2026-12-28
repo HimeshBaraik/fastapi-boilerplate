@@ -1,41 +1,18 @@
-from fastapi import APIRouter, Request, Depends, status
+from uuid import UUID
 
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException
-from app.dependencies.auth import get_current_user_id, get_current_user
-from app.models.user import User
-from app.utils.responses import success_response
-from app.utils import messages
+from app.db.session import get_db
+from app.dependencies.auth import get_current_session_id, get_current_user
 from app.dependencies.common import get_app_info, get_resource
-from app.db.session import get_db
-
-from app.core.security import create_access_token
-
-from app.dependencies.auth import get_current_user_id_from_refresh_token
-
-from app.schemas.auth import SignupRequest, LoginRequest, RefreshTokenRequest
-
-from app.services.auth_service import AuthService
-
-from uuid import UUID
-
-from fastapi import Depends, HTTPException, Request, status
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from app.db.session import get_db
 from app.models.user import User
-from app.dependencies.auth import (
-    get_current_user,
-    get_current_session_id,
-)
+from app.schemas.auth import LoginRequest, RefreshTokenRequest, SignupRequest
 from app.services.auth_service import auth_service
+from app.utils import messages
 from app.utils.responses import success_response
-
-
-auth_service = AuthService()
-
 
 v1_router = APIRouter()
 
@@ -68,6 +45,7 @@ async def test_validation(age: int, request: Request):
         data={"age": age},
     )
 
+
 @v1_router.get("/test-yield")
 async def test_yield(
     request: Request,
@@ -78,6 +56,7 @@ async def test_yield(
         message="Yield dependency tested successfully",
         data={"resource": resource},
     )
+
 
 @v1_router.get("/test-db")
 async def test_database_connection(
@@ -92,6 +71,7 @@ async def test_database_connection(
         "result": value,
     }
 
+
 @v1_router.get("/test-auth")
 async def test_auth(
     current_user: User = Depends(get_current_user),
@@ -102,81 +82,66 @@ async def test_auth(
     }
 
 
-@v1_router.post(
-    "/auth/signup",
-    status_code=status.HTTP_201_CREATED,
-)
+def _user_data(user: User) -> dict:
+    return {
+        "id": str(user.id),
+        "first_name": user.first_name,
+        "last_name": user.last_name,
+        "username": user.username,
+        "email": user.email,
+        "is_active": user.is_active,
+        "is_verified": user.is_verified,
+    }
+
+
+@v1_router.get("/auth/me")
+async def get_profile(request: Request, current_user: User = Depends(get_current_user)):
+    return success_response(
+        request=request,
+        message=messages.USER_RETRIEVED,
+        data=_user_data(current_user),
+    )
+
+
+@v1_router.post("/auth/signup", status_code=status.HTTP_201_CREATED)
 async def signup(
     payload: SignupRequest,
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    user = await auth_service.signup(
-        db=db,
-        payload=payload,
-    )
-
+    user = await auth_service.signup(db=db, payload=payload)
     return success_response(
         request=request,
         message="User registered successfully",
+        status_code=status.HTTP_201_CREATED,
         data={
-            "id": str(user.id),
-            "first_name": user.first_name,
-            "last_name": user.last_name,
-            "username": user.username,
-            "email": user.email,
+            **_user_data(user),
             "phone_number": user.phone_number,
-            "is_active": user.is_active,
-            "is_verified": user.is_verified,
             "created_at": user.created_at.isoformat(),
         },
     )
 
 
-@v1_router.post(
-    "/auth/login",
-    status_code=status.HTTP_200_OK,
-)
+@v1_router.post("/auth/login")
 async def login(
     payload: LoginRequest,
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    # Extract client information
-    user_agent = request.headers.get("user-agent")
-
-    ip_address = (
-        request.client.host
-        if request.client
-        else None
-    )
-
-    # Call authentication service
     result = await auth_service.login(
         db=db,
         payload=payload,
-        user_agent=user_agent,
-        ip_address=ip_address,
+        user_agent=request.headers.get("user-agent"),
+        ip_address=request.client.host if request.client else None,
     )
-
-    user = result["user"]
-
     return success_response(
         request=request,
         message="Login successful",
         data={
-            "user": {
-                "id": str(user.id),
-                "first_name": user.first_name,
-                "last_name": user.last_name,
-                "username": user.username,
-                "email": user.email,
-                "is_active": user.is_active,
-                "is_verified": user.is_verified,
-            },
+            "user": _user_data(result["user"]),
             "access_token": result["access_token"],
             "refresh_token": result["refresh_token"],
-            "token_type": "bearer",
+            "token_type": result["token_type"],
         },
     )
 
@@ -218,6 +183,7 @@ async def logout(
         data=None,
     )
 
+
 @v1_router.post("/auth/logout-all", status_code=status.HTTP_200_OK)
 async def logout_all(
     request: Request,
@@ -234,6 +200,7 @@ async def logout_all(
         message="Logged out from all devices successfully",
         data=None,
     )
+
 
 @v1_router.get("/auth/sessions", status_code=status.HTTP_200_OK)
 async def get_sessions(
@@ -253,9 +220,9 @@ async def get_sessions(
             "device_name": session.device_name,
             "user_agent": session.user_agent,
             "ip_address": session.ip_address,
-            "created_at": session.created_at,
-            "last_used_at": session.last_used_at,
-            "expires_at": session.expires_at,
+            "created_at": session.created_at.isoformat(),
+            "last_used_at": session.last_used_at.isoformat(),
+            "expires_at": session.expires_at.isoformat(),
             "is_current": session.id == session_id,
         }
         for session in sessions

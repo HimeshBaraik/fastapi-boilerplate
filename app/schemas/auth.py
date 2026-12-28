@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
 class SignupRequest(BaseModel):
@@ -29,12 +29,16 @@ class SignupRequest(BaseModel):
         max_length=128,
     )
 
-from pydantic import BaseModel, EmailStr, Field
+    @field_validator("first_name", "username", mode="before")
+    @classmethod
+    def strip_required_fields(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
 
 
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
+    device_name: str | None = Field(default=None, max_length=100)
 
 
 class RefreshTokenRequest(BaseModel):

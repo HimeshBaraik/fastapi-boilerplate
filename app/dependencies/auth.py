@@ -1,143 +1,60 @@
+from datetime import datetime, timezone
+from typing import NamedTuple
+from uuid import UUID
 
 import jwt
-from datetime import datetime, timezone
-from app.repo.user_repo import UserRepository
-from app.repo.session_repo import SessionRepository
-from uuid import UUID
-from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
-from app.core.security import decode_token
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.security import decode_token_ids
 from app.db.session import get_db
 from app.models.user import User
+from app.repo.session_repo import SessionRepository
 
-oauth2_scheme = OAuth2PasswordBearer(
-    tokenUrl="/api/v1/auth/login"
-)
-
-user_repository = UserRepository()
+bearer = HTTPBearer(bearerFormat="JWT")
 session_repository = SessionRepository()
 
 
-def _get_token_subject(
-    token: str,
-    expected_type: str,
-) -> str:
-    """
-    Validate a JWT and extract the user ID (subject).
-    """
-
-    try:
-        payload = decode_token(
-            token=token,
-            expected_type=expected_type,
-        )
-
-        user_id = payload.get("sub")
-
-        if not user_id:
-            raise jwt.InvalidTokenError("Missing subject")
-
-        return user_id
-
-    except jwt.InvalidTokenError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Could not validate credentials",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+class AuthenticatedSession(NamedTuple):
+    user: User
+    session_id: UUID
 
 
-def get_current_user_id(
-    token: str = Depends(oauth2_scheme),
-) -> str:
-    """
-    Extract and validate the access token.
-    Return the authenticated user's ID.
-    """
-
-    return _get_token_subject(
-        token=token,
-        expected_type="access",
-    )
-
-
-def get_current_user_id_from_refresh_token(
-    token: str = Depends(oauth2_scheme),
-) -> str:
-    """
-    Extract and validate the refresh token.
-    Return the authenticated user's ID.
-    """
-
-    return _get_token_subject(
-        token=token,
-        expected_type="refresh",
-    )
-
-async def get_current_user(
-    token: str = Depends(oauth2_scheme),
+async def get_authenticated_session(
+    credentials: HTTPAuthorizationCredentials = Depends(bearer),
     db: AsyncSession = Depends(get_db),
-) -> User:
-
-    try:
-        payload = decode_token(token=token, expected_type="access")
-
-        user_id = UUID(payload["sub"])
-        session_id = UUID(payload["sid"])
-
-    except (jwt.InvalidTokenError, KeyError, ValueError, TypeError):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Could not validate credentials",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    user = await user_repository.get_by_id(db=db, user_id=user_id)
-
-    if not user or not user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User not found or inactive",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    user_session = await session_repository.get_by_id_for_auth(
-        db=db,
-        session_id=session_id,
+) -> AuthenticatedSession:
+    unauthorized = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Could not validate credentials",
+        headers={"WWW-Authenticate": "Bearer"},
     )
+    try:
+        user_id, session_id = decode_token_ids(credentials.credentials, "access")
+    except jwt.InvalidTokenError as exc:
+        raise unauthorized from exc
 
-    now = datetime.now(timezone.utc)
+    user = await session_repository.get_authenticated_user(
+        db, user_id, session_id, datetime.now(timezone.utc)
+    )
+    if user is None:
+        raise unauthorized
 
-    if (
-        not user_session
-        or user_session.user_id != user.id
-        or user_session.revoked_at is not None
-        or user_session.expires_at <= now
-        or user_session.absolute_expires_at <= now
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Session is invalid or expired",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+    return AuthenticatedSession(user, session_id)
 
-    return user
+
+def get_current_user(
+    session: AuthenticatedSession = Depends(get_authenticated_session),
+) -> User:
+    return session.user
+
+
+def get_current_user_id(user: User = Depends(get_current_user)) -> str:
+    return str(user.id)
 
 
 def get_current_session_id(
-    token: str = Depends(oauth2_scheme),
+    session: AuthenticatedSession = Depends(get_authenticated_session),
 ) -> UUID:
-    try:
-        payload = decode_token(
-            token=token,
-            expected_type="access",
-        )
-        return UUID(payload["sid"])
-
-    except (jwt.InvalidTokenError, KeyError, ValueError, TypeError):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Could not validate credentials",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+    return session.session_id
