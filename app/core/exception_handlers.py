@@ -1,0 +1,67 @@
+
+from fastapi import Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from app.core.exceptions import (
+    AppException,
+    UserNotFoundError,
+    UserAlreadyExistsError,
+    BusinessRuleError,
+    ExternalServiceError,
+    DatabaseError,
+    InvalidCredentialsError,
+    AccountInactiveError,
+)
+
+from app.utils.responses import error_response
+
+
+# Maps application exceptions to HTTP status codes.
+EXCEPTION_STATUS_CODES = {
+    UserNotFoundError: 404,
+    UserAlreadyExistsError: 409,
+    BusinessRuleError: 400,
+    ExternalServiceError: 502,
+    DatabaseError: 500,
+    InvalidCredentialsError: 401,
+    AccountInactiveError: 403,
+}
+
+
+async def app_exception_handler(
+    request: Request,
+    exc: AppException,
+) -> JSONResponse:
+    """
+    Handle application-specific exceptions.
+    """
+
+    status_code = EXCEPTION_STATUS_CODES.get(
+        type(exc),
+        500,
+    )
+
+    return error_response(
+        request=request,
+        message=exc.message,
+        error_code=exc.error_code,
+        status_code=status_code,
+    )
+
+
+async def validation_exception_handler(
+    request: Request,
+    exc: RequestValidationError,
+) -> JSONResponse:
+    """
+    Handle request validation errors raised by FastAPI.
+    """
+
+    return error_response(
+        request=request,
+        message="Request validation failed",
+        error_code="VALIDATION_ERROR",
+        details=exc.errors(),
+        status_code=422,
+    )
