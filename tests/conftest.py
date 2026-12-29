@@ -16,6 +16,7 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 # The app caches settings on import. Never connect its default engine to a real DB.
 with pytest.MonkeyPatch.context() as env:
     env.setenv("DATABASE_URL", "postgresql+asyncpg://unused.invalid/test")
+    env.setenv("REDIS_URL", "redis://unused.invalid:6379/0")
     env.setenv("JWT_SECRET_KEY", "auth-tests-only-0123456789abcdef0123456789abcdef")
     env.setenv("JWT_ALGORITHM", "HS256")
     env.setenv("ACCESS_TOKEN_EXPIRE_MINUTES", "15")

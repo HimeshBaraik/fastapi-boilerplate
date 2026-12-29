@@ -1,7 +1,7 @@
 
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, RedisDsn
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -59,6 +59,9 @@ class Settings(BaseSettings):
 
     # Database configuration.
     DATABASE_URL: str
+
+    # Redis
+    REDIS_URL: RedisDsn = Field(default="redis://127.0.0.1:6379/0", repr=False)
 
     # JWT configuration
     # Secret used to sign and verify JWTs

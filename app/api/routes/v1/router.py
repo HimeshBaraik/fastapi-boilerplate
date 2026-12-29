@@ -1,10 +1,14 @@
+from asyncio import timeout
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from redis.asyncio import Redis
+from redis.exceptions import RedisError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException, UserNotFoundError
+from app.db.redis import get_redis
 from app.db.session import get_db
 from app.dependencies.auth import get_current_session_id, get_current_user
 from app.dependencies.authorization import get_current_access, require_permission, require_role
@@ -72,6 +76,26 @@ async def test_database_connection(
         "database_connected": True,
         "result": value,
     }
+
+
+@v1_router.get(
+    "/test-redis",
+    responses={503: {"description": "Redis is unavailable or the check timed out"}},
+)
+async def test_redis_connection(
+    response: Response,
+    redis: Redis = Depends(get_redis),
+) -> dict[str, bool]:
+    """Send PING and wait up to two seconds for PONG without changing any keys."""
+    try:
+        async with timeout(2):
+            connected = await redis.ping()
+    except (RedisError, TimeoutError):
+        connected = False
+
+    if not connected:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    return {"redis_connected": connected}
 
 
 @v1_router.get("/test-auth")
