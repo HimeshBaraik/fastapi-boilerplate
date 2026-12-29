@@ -27,6 +27,11 @@ def register_routers() -> None:
         prefix=settings.API_V1_PREFIX,
     )
 
+    if settings.ENVIRONMENT == "development":
+        from app.api.routes.v1.jobs import router as jobs_router
+
+        api_router.include_router(jobs_router, prefix=settings.API_V1_PREFIX)
+
 
 # Register routes when this module is imported.
 register_routers()

@@ -1,7 +1,8 @@
 
 from functools import lru_cache
+from typing import Literal, Self
 
-from pydantic import Field, RedisDsn
+from pydantic import EmailStr, Field, RedisDsn, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -63,6 +64,20 @@ class Settings(BaseSettings):
     # Redis
     REDIS_URL: RedisDsn = Field(default="redis://127.0.0.1:6379/0", repr=False)
 
+    # Both the API and the worker must use the same broker and result backend.
+    CELERY_BROKER_URL: RedisDsn = Field(default="redis://127.0.0.1:6379/1", repr=False)
+    CELERY_RESULT_BACKEND: RedisDsn = Field(default="redis://127.0.0.1:6379/2", repr=False)
+
+    # Email delivery is local by default. Only the worker contacts SMTP.
+    EMAIL_BACKEND: Literal["preview", "smtp"] = "preview"
+    EMAIL_FROM: EmailStr = "no-reply@example.com"
+    TEST_EMAIL_TO: EmailStr = "developer@example.com"
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = Field(default=587, ge=1, le=65535)
+    SMTP_SECURITY: Literal["starttls", "ssl", "plain"] = "starttls"
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: SecretStr = SecretStr("")
+
     # JWT configuration
     # Secret used to sign and verify JWTs
     JWT_SECRET_KEY: str = Field(pattern=r"\S", repr=False)
@@ -73,11 +88,25 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=7, gt=0)
     SESSION_ABSOLUTE_EXPIRE_DAYS: int = Field(default=90, gt=0)
 
+    @model_validator(mode="after")
+    def validate_smtp(self) -> Self:
+        if self.EMAIL_BACKEND == "smtp":
+            if not self.SMTP_HOST.strip():
+                raise ValueError("SMTP_HOST is required for SMTP delivery")
+            if bool(self.SMTP_USERNAME) != bool(self.SMTP_PASSWORD.get_secret_value()):
+                raise ValueError("Set SMTP_USERNAME and SMTP_PASSWORD together")
+            if self.SMTP_SECURITY == "plain" and (
+                self.SMTP_HOST not in {"127.0.0.1", "::1", "localhost"} or self.SMTP_USERNAME
+            ):
+                raise ValueError("Plain SMTP is only for local testing without credentials")
+        return self
+
     # Pydantic Settings configuration
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
         case_sensitive=False,
+        hide_input_in_errors=True,
         extra="ignore",
     )
 
