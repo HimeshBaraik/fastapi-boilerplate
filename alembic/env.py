@@ -2,12 +2,12 @@ import asyncio
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import pool
 from sqlalchemy.engine import Connection
-from sqlalchemy.ext.asyncio import async_engine_from_config
+from sqlalchemy.schema import CreateSchema
 
 from app.core.config import get_settings
 from app.db.base import Base
+from app.db.connection import create_database_engine, database_schema, database_url
 import app.models  # Import all models so they register with Base.metadata
 
 
@@ -22,12 +22,6 @@ if config.config_file_name is not None and "connection" not in config.attributes
 # Load application settings
 settings = get_settings()
 
-# Set database URL dynamically from our .env settings
-config.set_main_option(
-    "sqlalchemy.url",
-    settings.DATABASE_URL.replace("%", "%%"),
-)
-
 # SQLAlchemy metadata containing all our models
 target_metadata = Base.metadata
 
@@ -35,10 +29,8 @@ target_metadata = Base.metadata
 def run_migrations_offline() -> None:
     """Run migrations without creating a database connection."""
 
-    url = config.get_main_option("sqlalchemy.url")
-
     context.configure(
-        url=url,
+        url=database_url(settings.DATABASE_URL),
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -46,6 +38,10 @@ def run_migrations_offline() -> None:
     )
 
     with context.begin_transaction():
+        schema = database_schema(settings)
+        if schema:
+            context.execute(CreateSchema(schema, if_not_exists=True))
+            context.execute(f'SET LOCAL search_path TO "{schema}"')
         context.run_migrations()
 
 
@@ -65,16 +61,15 @@ def do_run_migrations(connection: Connection) -> None:
 async def run_async_migrations() -> None:
     """Create an async database connection and run migrations."""
 
-    connectable = async_engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
-    )
-
-    async with connectable.connect() as connection:
-        await connection.run_sync(do_run_migrations)
-
-    await connectable.dispose()
+    connectable = create_database_engine(settings, migrations=True)
+    try:
+        async with connectable.begin() as connection:
+            schema = database_schema(settings)
+            if schema:
+                await connection.execute(CreateSchema(schema, if_not_exists=True))
+            await connection.run_sync(do_run_migrations)
+    finally:
+        await connectable.dispose()
 
 
 def run_migrations_online() -> None:

@@ -11,6 +11,8 @@ with the asyncpg driver. Apply the existing migrations with
 `uv run alembic upgrade head`, then start the API with
 `uv run uvicorn app.main:app --reload`.
 
+See [Supabase setup](supabase.md) to use a separate hosted PostgreSQL database.
+
 ## Sign in
 
 1. Send `POST /signup` with `first_name`, `username`, `email` and `password`.

@@ -1,10 +1,12 @@
 from asyncio import timeout
 from uuid import UUID
 
+from asyncpg import PostgresError
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException, UserNotFoundError
@@ -21,6 +23,7 @@ from app.utils import messages
 from app.utils.responses import success_response
 
 v1_router = APIRouter()
+demo_router = APIRouter()
 
 
 @v1_router.get("/health")
@@ -38,12 +41,30 @@ async def health_check(
     )
 
 
-@v1_router.get("/exception-test")
+@v1_router.get("/ready", responses={503: {"description": "A dependency is unavailable"}})
+async def readiness(
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+):
+    """Check the migrated schema and Redis without disclosing connection details."""
+    try:
+        async with timeout(5):
+            role = await db.scalar(text("SELECT name FROM roles WHERE name = 'user'"))
+            ready = role == "user" and await redis.ping()
+    except (SQLAlchemyError, PostgresError, RedisError, OSError, TimeoutError):
+        ready = False
+    if not ready:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    return {"ready": ready}
+
+
+@demo_router.get("/exception-test")
 async def exception_test():
     raise AppException(messages.TEST_EXCEPTION_MESSAGE)
 
 
-@v1_router.get("/test-validation")
+@demo_router.get("/test-validation")
 async def test_validation(age: int, request: Request):
     return success_response(
         request=request,
@@ -52,7 +73,7 @@ async def test_validation(age: int, request: Request):
     )
 
 
-@v1_router.get("/test-yield")
+@demo_router.get("/test-yield")
 async def test_yield(
     request: Request,
     resource: str = Depends(get_resource),
@@ -64,7 +85,7 @@ async def test_yield(
     )
 
 
-@v1_router.get("/test-db")
+@demo_router.get("/test-db")
 async def test_database_connection(
     db: AsyncSession = Depends(get_db),
 ):
@@ -78,7 +99,7 @@ async def test_database_connection(
     }
 
 
-@v1_router.get(
+@demo_router.get(
     "/test-redis",
     responses={503: {"description": "Redis is unavailable or the check timed out"}},
 )
@@ -98,7 +119,7 @@ async def test_redis_connection(
     return {"redis_connected": connected}
 
 
-@v1_router.get("/test-auth")
+@demo_router.get("/test-auth")
 async def test_auth(
     current_user: User = Depends(get_current_user),
 ):

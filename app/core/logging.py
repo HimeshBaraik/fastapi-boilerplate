@@ -9,8 +9,6 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 LOG_DIR = BASE_DIR / "logs"
 
-LOG_DIR.mkdir(parents=True, exist_ok=True)
-
 
 class DefaultFieldsFilter(logging.Filter):
 
@@ -57,16 +55,6 @@ def setup_logging():
     console_handler.setFormatter(formatter)
     console_handler.addFilter(DefaultFieldsFilter())
 
-    # Rotating file handler
-    file_handler = RotatingFileHandler(
-        filename=LOG_DIR / "app.log",
-        maxBytes=10 * 1024 * 1024,  # 10 MB
-        backupCount=5,
-        encoding="utf-8",
-    )
-    file_handler.setFormatter(formatter)
-    file_handler.addFilter(DefaultFieldsFilter())
-
     # Configure root logger
     root_logger = logging.getLogger()
     root_logger.setLevel(log_level)
@@ -75,4 +63,16 @@ def setup_logging():
     root_logger.handlers.clear()
 
     root_logger.addHandler(console_handler)
-    root_logger.addHandler(file_handler)
+
+    # Container hosts collect the console stream and don't need writable source files.
+    if os.getenv("LOG_TO_FILE", "true").lower() == "true":
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        file_handler = RotatingFileHandler(
+            filename=LOG_DIR / "app.log",
+            maxBytes=10 * 1024 * 1024,
+            backupCount=5,
+            encoding="utf-8",
+        )
+        file_handler.setFormatter(formatter)
+        file_handler.addFilter(DefaultFieldsFilter())
+        root_logger.addHandler(file_handler)

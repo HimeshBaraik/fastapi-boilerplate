@@ -1,9 +1,19 @@
 
 from functools import lru_cache
 from typing import Literal, Self
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from pydantic import EmailStr, Field, RedisDsn, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _redis_database(url: RedisDsn, number: int) -> RedisDsn:
+    """Keep the Redis host, credentials and connection options for Celery."""
+    parts = urlsplit(str(url))
+    # A db query parameter would override the database selected by the path.
+    options = parse_qsl(parts.query, keep_blank_values=True)
+    query = urlencode([(key, value) for key, value in options if key != "db"])
+    return RedisDsn(parts._replace(path=f"/{number}", query=query).geturl())
 
 
 class Settings(BaseSettings):
@@ -17,7 +27,7 @@ class Settings(BaseSettings):
     APP_NAME: str = "FastAPI Boilerplate"
     APP_VERSION: str = "1.0.0"
     ENVIRONMENT: str = "development"
-    DEBUG: bool = True
+    DEBUG: bool = False
 
     # API configuration
     API_V1_PREFIX: str = "/api/v1"
@@ -25,10 +35,10 @@ class Settings(BaseSettings):
     # CORS configuration
     # 1. Which frontend origins are allowed
     BACKEND_CORS_ORIGINS: list[str] = Field(
-        default_factory=lambda: [
+        default_factory=lambda data: [
             "http://localhost:3000",
             "http://localhost:5173",
-        ]
+        ] if data["ENVIRONMENT"] == "development" else []
     )
     # 2. Which HTTP methods are allowed for CORS requests
     CORS_ALLOW_METHODS: list[str] = Field(
@@ -59,14 +69,19 @@ class Settings(BaseSettings):
     CORS_MAX_AGE: int = 600
 
     # Database configuration.
-    DATABASE_URL: str
+    DATABASE_URL: str = Field(repr=False)
+    DATABASE_SCHEMA: str | None = Field(default=None, pattern=r"^[a-z_][a-z0-9_]{0,62}$")
 
     # Redis
     REDIS_URL: RedisDsn = Field(default="redis://127.0.0.1:6379/0", repr=False)
 
-    # Both the API and the worker must use the same broker and result backend.
-    CELERY_BROKER_URL: RedisDsn = Field(default="redis://127.0.0.1:6379/1", repr=False)
-    CELERY_RESULT_BACKEND: RedisDsn = Field(default="redis://127.0.0.1:6379/2", repr=False)
+    # Share REDIS_URL by default. Each Celery URL can still be set explicitly.
+    CELERY_BROKER_URL: RedisDsn = Field(
+        default_factory=lambda data: _redis_database(data["REDIS_URL"], 1), repr=False
+    )
+    CELERY_RESULT_BACKEND: RedisDsn = Field(
+        default_factory=lambda data: _redis_database(data["REDIS_URL"], 2), repr=False
+    )
 
     # Email delivery is local by default. Only the worker contacts SMTP.
     EMAIL_BACKEND: Literal["preview", "smtp"] = "preview"
@@ -87,6 +102,19 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=15, gt=0)
     REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=7, gt=0)
     SESSION_ABSOLUTE_EXPIRE_DAYS: int = Field(default=90, gt=0)
+
+    @model_validator(mode="after")
+    def validate_production(self) -> Self:
+        if self.ENVIRONMENT == "production":
+            if self.DEBUG:
+                raise ValueError("Disable DEBUG in production")
+            if len(self.JWT_SECRET_KEY.strip().encode()) < 32:
+                raise ValueError("Use a generated JWT_SECRET_KEY of at least 32 bytes")
+            if "REDIS_URL" not in self.model_fields_set:
+                raise ValueError("Set REDIS_URL explicitly in production")
+            if "*" in self.BACKEND_CORS_ORIGINS:
+                raise ValueError("List allowed frontend origins individually in production")
+        return self
 
     @model_validator(mode="after")
     def validate_smtp(self) -> Self:

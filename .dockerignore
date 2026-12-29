@@ -1,0 +1,18 @@
+# Only send the application, migrations, and dependency lock to the builder.
+**
+!Dockerfile
+!pyproject.toml
+!uv.lock
+!alembic.ini
+!alembic/
+!alembic/**
+!app/
+!app/**
+!deploy/
+!deploy/start.sh
+**/.env*
+**/__pycache__/
+**/*.py[cod]
+**/logs/
+**/*.log
+**/mail-preview/

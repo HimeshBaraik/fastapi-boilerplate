@@ -25,14 +25,18 @@ sequenceDiagram
 
 ## Run locally
 
+For an isolated API, worker, database and queue, follow the [Docker guide](docker.md).
+To run each process directly on your computer, follow the steps below.
+
 1. Run `uv sync --locked` in the project root. Use the existing [.env setup](auth.md#local-setup).
    Keep `ENVIRONMENT=development` and `EMAIL_BACKEND=preview` for this exercise.
 2. Start Redis if needed. On this Windows setup, check it with `Get-Service Redis`.
    By default, one Redis server on `127.0.0.1:6379` serves three logical databases.
    `REDIS_URL` uses `/0` for the existing Redis check, `CELERY_BROKER_URL` uses
    `/1` for the queue, and `CELERY_RESULT_BACKEND` uses `/2` for results.
-   Set all three URLs when changing hosts. The API and worker must agree on
-   the two Celery URLs and the queue name.
+   Set only `REDIS_URL` to move all three connections to a new server.
+   Explicit Celery URLs take precedence if you need separate servers.
+   Use the same settings in the API and worker.
 3. In one terminal, run the API.
 
    ```powershell
@@ -55,6 +59,19 @@ sequenceDiagram
 
 Restart the worker after editing tasks. Restart both processes after changing
 the environment. Starting FastAPI alone does not start a worker.
+
+## Render Key Value
+
+Create a Free [Key Value instance](https://render.com/docs/key-value) in
+the same Render workspace and region as the API. For this job queue, choose
+`noeviction` and keep external access disabled. Set the web service's
+`REDIS_URL` to the internal connection URL. Leave the two Celery URL overrides
+unset. The internal host is reachable from Render's private network, so keep
+using local Redis on your development machine.
+
+If memory fills up, `noeviction` rejects new writes instead of discarding
+existing jobs. [Free instances](https://render.com/docs/free) lose their
+contents on restart. Use a durable broker for jobs you cannot afford to lose.
 
 ## Watch a job run
 

@@ -1,0 +1,50 @@
+services:
+  backend:
+    build: .
+    environment:
+      ENVIRONMENT: development
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in the local .env file}
+      DATABASE_URL: postgresql+asyncpg://backend:local-only@postgres:5432/backend
+      DATABASE_SCHEMA: backend
+      REDIS_URL: redis://valkey:6379/0
+      EMAIL_BACKEND: preview
+    ports:
+      - "127.0.0.1:8001:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/v1/ready', timeout=6)"]
+      interval: 10s
+      timeout: 8s
+      retries: 6
+      start_period: 15s
+    stop_grace_period: 30s
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: backend
+      POSTGRES_PASSWORD: local-only
+      POSTGRES_DB: backend
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "backend", "-d", "backend"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    command: ["valkey-server", "--maxmemory-policy", "noeviction"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  pgdata:

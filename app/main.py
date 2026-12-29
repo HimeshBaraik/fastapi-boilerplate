@@ -3,7 +3,7 @@ from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.router import api_router
+from app.api.router import create_api_router
 
 from app.core.config import get_settings
 from app.core.lifespan import lifespan
@@ -35,6 +35,7 @@ def create_app() -> FastAPI:
         title=settings.APP_NAME,
         version=settings.APP_VERSION,
         debug=settings.DEBUG,
+        openapi_url="/openapi.json" if settings.ENVIRONMENT == "development" else None,
         lifespan=lifespan,
     )
 
@@ -64,7 +65,7 @@ def create_app() -> FastAPI:
     )
 
     # Register application routes.
-    app.include_router(api_router)
+    app.include_router(create_api_router(settings))
 
     return app
 
