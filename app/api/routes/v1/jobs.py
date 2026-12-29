@@ -32,13 +32,13 @@ def enqueue(request: Request, response: Response, task: Task, **options) -> dict
 
 # Celery publishes and reads results synchronously. FastAPI runs def routes
 # in its thread pool so Redis I/O doesn't block the event loop.
-@router.post("/test-celery", status_code=status.HTTP_202_ACCEPTED)
+@router.post("/test-celery", status_code=status.HTTP_202_ACCEPTED, summary="Queue a worker ping")
 def test_celery(request: Request, response: Response):
     """Queue a ping. A running worker returns pong."""
     return enqueue(request, response, ping_worker)
 
 
-@router.post("/test-email", status_code=status.HTTP_202_ACCEPTED)
+@router.post("/test-email", status_code=status.HTTP_202_ACCEPTED, summary="Queue a test email")
 def test_email(request: Request, response: Response):
     """Schedule a demo email to TEST_EMAIL_TO five seconds from now."""
     return enqueue(
@@ -55,7 +55,7 @@ def test_email(request: Request, response: Response):
     )
 
 
-@router.get("/test-celery/{task_id}")
+@router.get("/test-celery/{task_id}", summary="Check a job's status and result")
 def get_task_status(task_id: UUID):
     """Check a job once. PENDING can also mean an unknown or expired ID."""
     job = celery_app.AsyncResult(str(task_id))

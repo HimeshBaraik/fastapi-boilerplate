@@ -31,7 +31,7 @@ from app.models.refresh_token import RefreshToken
 from app.models.user import User
 from app.models.user_session import UserSession
 from app.repo.refresh_token_repo import RefreshTokenRepository
-from app.repo.rbac_repo import get_access
+from app.repo.rbac_repo import get_access, list_roles
 from app.repo.session_repo import SessionRepository
 from app.repo.user_repo import UserRepository
 from app.schemas.auth import LoginRequest, SignupRequest
@@ -88,6 +88,16 @@ class AuthService:
                 ) from exc
             db.add(UserRole(user_id=user.id, role="user"))
         return user
+
+    async def list_roles(self, db: AsyncSession) -> dict[str, list[str]]:
+        return await list_roles(db)
+
+    async def get_user_access(
+        self, db: AsyncSession, user_id: UUID
+    ) -> dict[str, list[str]]:
+        if await self.user_repository.get_by_id(db, user_id) is None:
+            raise UserNotFoundError("User not found")
+        return await get_access(db, user_id)
 
     async def change_role(
         self, db: AsyncSession, actor_id: UUID, user_id: UUID, role: str, *, grant: bool

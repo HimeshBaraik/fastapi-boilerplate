@@ -78,7 +78,8 @@ contents on restart. Use a durable broker for jobs you cannot afford to lose.
 In [Swagger UI](http://127.0.0.1:8000/docs), expand **Background jobs**.
 Use **Try it out** and **Execute** on `POST /api/v1/test-celery`, then paste
 the returned ID into `GET /api/v1/test-celery/{task_id}`. A successful
-worker returns `pong`. These demo routes are available only in development.
+worker returns `pong`. These [demo routes](api.md#development-only) are available
+only in development.
 
 Try the email job in PowerShell to see the delay.
 

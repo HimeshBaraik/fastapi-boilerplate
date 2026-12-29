@@ -68,6 +68,7 @@ async def test_role_management_and_immediate_revocation(client, db, user):
         db.add(UserRole(user_id=UUID(user["id"]), role="admin"))
     catalog = await request(client, "GET", "roles", token=alice)
     assert catalog["admin"] == ["roles:manage", "roles:read"]
+    await request(client, "GET", f"users/{uuid4()}/roles", token=alice, status=404)
     await request(client, "GET", path, token=bob_token, status=403)
     await request(client, "DELETE", path + "/user", token=alice, status=403)
     await request(client, "PUT", path + "/unknown", token=alice, status=404)

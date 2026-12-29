@@ -1,7 +1,8 @@
 # Authentication
 
 The default base path is `/api/v1/auth`. Send JSON bodies and read successful
-results from the response's `data` field.
+results from the response's `data` field. See the [endpoint list](api.md)
+for all methods and paths.
 
 ## Local setup
 
