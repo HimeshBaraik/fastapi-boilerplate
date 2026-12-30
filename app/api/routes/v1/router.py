@@ -2,12 +2,13 @@
 
 from fastapi import APIRouter
 
-from app.api.routes.v1 import auth, health, roles, sessions
+from app.api.routes.v1 import auth, health, habits, roles, sessions
 
 
 def create_v1_router(*, development: bool) -> APIRouter:
     router = APIRouter()
     router.include_router(health.router)
+    router.include_router(habits.router)
 
     auth_routes = APIRouter(prefix="/auth")
     auth_routes.include_router(auth.router)
