@@ -15,6 +15,7 @@ class Habit(Base):
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
     kind: Mapped[str] = mapped_column(String(20), nullable=False, default="measurable")
+    is_exercise: Mapped[bool] = mapped_column(default=False, nullable=False)
     unit: Mapped[str | None] = mapped_column(String(24))
     target: Mapped[float | None] = mapped_column(Numeric(12, 3))
     frequency: Mapped[str] = mapped_column(String(20), nullable=False, default="daily")
